@@ -2,6 +2,9 @@
 # start-glm53-dflash.sh <0|1>
 set -euo pipefail
 RANK="${1:?usage: start-glm53-dflash.sh <0|1>}"
+# Each node's address on the CX-7 fabric (rail 1). Set both on both nodes.
+RANK0_IP="${RANK0_IP:?set RANK0_IP to rank 0's rail-1 address}"
+RANK1_IP="${RANK1_IP:?set RANK1_IP to rank 1's rail-1 address}"
 
 docker run -d --name "glm53-dflash-rank${RANK}" \
   --gpus all --network host --ipc host \
@@ -9,7 +12,7 @@ docker run -d --name "glm53-dflash-rank${RANK}" \
   --memory 115g --memory-swap 115g \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
   -e HF_HUB_OFFLINE=1 \
-  -e SGLANG_HOST_IP=<fabric-ip>.$((RANK+1)) \
+  -e SGLANG_HOST_IP="$( [ "$RANK" = 0 ] && echo "$RANK0_IP" || echo "$RANK1_IP" )" \
   -e NCCL_IB_HCA=rocep1s0f1,roceP2p1s0f1 \
   -e NCCL_IB_MERGE_NICS=1 \
   -e NCCL_SOCKET_IFNAME=enp1s0f1np1,enP2p1s0f1np1 \
@@ -23,7 +26,7 @@ docker run -d --name "glm53-dflash-rank${RANK}" \
     --served-model-name glm-5.3-flash-dflash2 \
     --trust-remote-code \
     --tp-size 2 --nnodes 2 --node-rank "$RANK" \
-    --dist-init-addr <rank0-rail1-ip>:50051 \
+    --dist-init-addr "${RANK0_IP}:50051" \
     --attention-backend dsa \
     --dsa-prefill-backend tilelang --dsa-decode-backend tilelang \
     --moe-runner-backend flashinfer_cutlass \

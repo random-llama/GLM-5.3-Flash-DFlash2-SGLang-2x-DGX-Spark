@@ -1,22 +1,23 @@
 #!/bin/bash
 # Overnight optimization ladder. Each rung: teardown -> boot -> gate -> bench -> keep/revert.
-# State: ~/glm53-ladder/ on the Mac. Never leaves the cluster not-serving: on any rung
+# State: ~/glm53-ladder/ on the machine running the ladder. Never leaves the cluster not-serving: on any rung
 # failure it reboots the last-good config before moving on.
 set -u
+HEAD="${HEAD_HOST:?set HEAD_HOST (rank 0)}"; WORKER="${WORKER_HOST:?set WORKER_HOST (rank 1)}"
 LDIR=$HOME/glm53-ladder; mkdir -p $LDIR
 log(){ echo "$(date +%H:%M:%S) $*" | tee -a $LDIR/ladder.log; }
 
-teardown(){ ssh spark-b 'docker rm -f $(docker ps -aq --filter name=glm53) 2>/dev/null' >/dev/null 2>&1
-            ssh spark-a 'docker rm -f $(docker ps -aq --filter name=glm53) 2>/dev/null' >/dev/null 2>&1; }
+teardown(){ ssh "$WORKER" 'docker rm -f $(docker ps -aq --filter name=glm53) 2>/dev/null' >/dev/null 2>&1
+            ssh "$HEAD" 'docker rm -f $(docker ps -aq --filter name=glm53) 2>/dev/null' >/dev/null 2>&1; }
 boot(){ # $1 = script name
-  ssh spark-b "~/glm53-dflash2/$1 1" >/dev/null 2>&1 && sleep 25 && ssh spark-a "~/glm53-dflash2/$1 0" >/dev/null 2>&1
+  ssh $WORKER "~/glm53-dflash2/$1 1" >/dev/null 2>&1 && sleep 25 && ssh $HEAD "~/glm53-dflash2/$1 0" >/dev/null 2>&1
   for i in $(seq 1 40); do
-    [ "$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://spark-a:30000/v1/models)" = "200" ] && return 0
-    [ "$(ssh spark-a 'docker ps -q --filter name=glm53 | wc -l' 2>/dev/null)" -eq 0 ] && return 1
+    [ "$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://$HEAD:30000/v1/models)" = "200" ] && return 0
+    [ "$(ssh "$HEAD" 'docker ps -q --filter name=glm53 | wc -l' 2>/dev/null)" -eq 0 ] && return 1
     sleep 30
   done; return 1; }
 gate(){ # quick gen + collapse probe
-  R=$(curl -s -m 120 http://spark-a:30000/v1/chat/completions -H 'Content-Type: application/json' \
+  R=$(curl -s -m 120 http://$HEAD:30000/v1/chat/completions -H 'Content-Type: application/json' \
     -d '{"model":"glm-5.3-flash-dflash2","messages":[{"role":"user","content":"What is 19*21? One sentence."}],"max_tokens":200,"temperature":0}' \
     | python3 -c "import sys,json;d=json.load(sys.stdin);c=(d['choices'][0]['message'].get('content') or '')+(d['choices'][0]['message'].get('reasoning_content') or '');import re;print('COLLAPSE' if re.search(r'!{40,}',c) else ('OK' if '399' in c else 'WRONG'),d['usage']['completion_tokens'])" 2>/dev/null)
   echo "$R" | grep -q "^OK" ; }

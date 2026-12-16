@@ -101,7 +101,7 @@ docker run -d --name "glm53-dflash-rank${RANK}" \
   --gpus all --network host --ipc host --ulimit memlock=-1:-1 --cap-add IPC_LOCK \
   --device /dev/infiniband --memory 115g --memory-swap 115g \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" -e HF_HUB_OFFLINE=1 \
-  -e SGLANG_HOST_IP=<fabric-ip>.$((RANK+1)) \
+  -e SGLANG_HOST_IP=<this rank's rail-1 ip> \
   -e NCCL_IB_HCA=rocep1s0f1,roceP2p1s0f1 -e NCCL_IB_MERGE_NICS=1 \
   -e NCCL_SOCKET_IFNAME=enp1s0f1np1,enP2p1s0f1np1 \
   -e GLOO_SOCKET_IFNAME=enp1s0f1np1 -e TP_SOCKET_IFNAME=enp1s0f1np1 \
@@ -111,7 +111,7 @@ docker run -d --name "glm53-dflash-rank${RANK}" \
     --model-path LibertAIDAI/GLM-5.3-Flash-NVFP4 \
     --served-model-name glm-5.3-flash-dflash2 --trust-remote-code \
     --tp-size 2 --nnodes 2 --node-rank "$RANK" \
-    --dist-init-addr <rank0-rail1-ip>:50051 \
+    --dist-init-addr "${RANK0_IP}:50051" \
     --attention-backend dsa --dsa-prefill-backend tilelang --dsa-decode-backend tilelang \
     --moe-runner-backend flashinfer_cutlass \
     --kv-cache-dtype fp8_e4m3 --speculative-draft-kv-cache-dtype bfloat16 \

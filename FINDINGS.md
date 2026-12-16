@@ -126,7 +126,7 @@ and will keep coming up empty until #36507 itself merges. `refs/pull/36507/head`
   spark-b: <rank1-rail1-ip>/30, <rank1-rail2-ip>/30. `ibv_devices`: rocep1s0f1, roceP2p1s0f0,
   roceP2p1s0f1.
 - Current lane (rollback target): containers `qwen38-flash-next-head` / `-worker`,
-  image `qwen38-flashnext-dspark:local` (30.2 GB), up 15 h, serving spark-a:<old-lane-port>.
+  image `qwen38-flashnext-dspark:local` (30.2 GB), up 15 h, serving from rank 0.
 - Disk: 2.7 TB free on both nodes — image (≈14 GB) + weights (181 GiB shared-split)
   + drafter (~2 GiB) fit trivially.
 

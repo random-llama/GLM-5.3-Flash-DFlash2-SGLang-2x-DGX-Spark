@@ -66,14 +66,13 @@ Provenance chain (see FINDINGS.md for how each was verified):
 
 - 2× DGX Spark (GB10, sm_121, aarch64), 121.7 GB unified memory, 2.7 TB free disk each.
 - `spark-a` (rank 0, serves HTTP) / `spark-b` (rank 1) — CX-7 back-to-back DAC, dual-rail
-  RoCE: `enp1s0f1np1` (<rank0-rail1-ip>↔.2/30) + `enP2p1s0f1np1` (<rank0-rail2-ip>↔.2/30), both MTU
+  RoCE: `enp1s0f1np1` (<rank0-rail1-ip>↔rank 1, /30) + `enP2p1s0f1np1` (<rank0-rail2-ip>↔rank 1, /30), both MTU
   9000. HCA twins `rocep1s0f1,roceP2p1s0f1` (matches `ibv_devices`; note `roceP2p1s0f0`
   also exists — it is not ours).
-- **Production today:** Qwen3.8-Flash-Next-NVFP4, containers `qwen38-flash-next-head` /
-  `qwen38-flash-next-worker`, spark-a:<old-lane-port>. It stays up until cutover. Both lanes cannot
+- **Production at the time:** a Qwen3.8-Flash-Next-NVFP4 lane on the same two nodes. It stays up until cutover. Both lanes cannot
   run at once (each wants ~100 GB/node) — bring-up is a maintenance window with the Qwen
   lane stopped, rollback is restarting it (§9).
-- GLM lane port: **30000** (deliberately ≠ <old-lane-port> so no client or probe can ever confuse
+- GLM lane port: **30000** (SGLang's default; use any port that differs from the lane you are replacing, so no client or probe can confuse
   lanes mid-migration). `--served-model-name glm-5.3-flash-dflash2`.
 
 ## 1. Human-required steps — blocking, do these first
@@ -129,6 +128,8 @@ through the bind mount.
 
 One script, `start-glm53-dflash.sh <node-rank>`; run **rank 1 on spark-b FIRST**, then
 rank 0 on spark-a (worker-first; matches the proven dual-Spark DFlash2 deploy).
+Set `RANK0_IP` and `RANK1_IP` on both nodes to each node's rail-1 fabric address first;
+the script refuses to start without them.
 
 ```bash
 #!/usr/bin/env bash
@@ -155,7 +156,7 @@ docker run -d --name "glm53-dflash-rank${RANK}" \
     --served-model-name glm-5.3-flash-dflash2 \
     --trust-remote-code \
     --tp-size 2 --nnodes 2 --node-rank "$RANK" \
-    --dist-init-addr <rank0-rail1-ip>:50051 \
+    --dist-init-addr "${RANK0_IP}:50051" \
     --attention-backend dsa \
     --dsa-prefill-backend tilelang --dsa-decode-backend tilelang \
     --moe-runner-backend flashinfer_cutlass \
@@ -173,7 +174,7 @@ docker run -d --name "glm53-dflash-rank${RANK}" \
 ```
 
 Boot is minutes-long (weight load + CUDA graph capture). Poll
-`curl -s http://<rank-0-node>:30000/v1/models` from the client machine (over the network — never
+`curl -s http://<rank-0-node>:30000/v1/models` from another machine on your network (never
 loopback) and tail `docker logs -f glm53-dflash-rank0`.
 
 ### Why each flag (and which are UNMEASURED)
@@ -209,7 +210,7 @@ loopback) and tail `docker logs -f glm53-dflash-rank0`.
   | tr '\0' ' '` must show `LibertAIDAI/GLM-5.3-Flash-NVFP4` and the DFLASH flags.
   SGLang will echo whatever served-name you configured — argv is the evidence,
   `/v1/models` is a label.
-- **G5 — real generation, off-cluster, anti-echo:** from the client machine, `stream:false`,
+- **G5 — real generation, from another machine, anti-echo:** from a client off the cluster, `stream:false`,
   a prompt whose correct answer shares no 10-gram with the prompt. Assert the completion
   is not a prompt echo (the known sm_121 vLLM failure shape), is coherent, and
   `usage.completion_tokens` > 50. Never probe from loopback.
@@ -249,7 +250,7 @@ move results more than most effects being measured.
 
 ## 8. Cutover
 
-Only after §6+§7: repoint clients (Hermes first) from :<old-lane-port> to :30000, watch a matching
+Only after §6+§7: repoint clients from the old lane's port to :30000, watch a matching
 request appear in spark-a's GLM `/metrics` (provenance by metrics, not by client UI),
 then decommission the Qwen containers in a later, separate decision. Keep the Qwen
 image + cache untouched for rollback regardless.
